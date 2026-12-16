@@ -1,1 +1,42 @@
-{"skill": "90c5cee9.b372e27e", "harness": "1.1", "name": "Calendrier", "prompt": "Créer une widget calendrier pour mon iPhone", "look": {"level": 3, "style": "Tear-off page", "idea": "Quel jour on est, la semaine et le mois", "hero": "Le numéro du jour sur une page d'éphéméride", "archetype": "board", "palette": "bleu profond, bande rouge du jour, accent jaune pour aujourd'hui, bleu plus sombre en mode sombre", "type": "default, chiffres en gras"}, "hosts": [], "location": false, "settings": [], "connector": null, "updates": [{"kind": "clock", "origin": "inferred", "every": 1440}]}
+{
+ "skill": "90c5cee9.a41fe6ae",
+ "harness": "1.1",
+ "name": "Calendrier",
+ "prompt": "Créer une widget calendrier pour mon iPhone, avec mes rendez-vous Google Calendar",
+ "look": {
+  "level": 3,
+  "style": "Tear-off page",
+  "idea": "Quel jour on est, le mois et mes prochains rendez-vous",
+  "hero": "Le numéro du jour sur une page d'éphéméride",
+  "archetype": "board",
+  "palette": "bleu profond, bande rouge du jour, accent jaune pour aujourd'hui et les jours avec rendez-vous, bleu plus sombre en mode sombre",
+  "type": "default, chiffres en gras"
+ },
+ "hosts": [
+  "www.google.com",
+  "calendar.google.com"
+ ],
+ "location": false,
+ "settings": [],
+ "connector": {
+  "name": "Google Calendar",
+  "tools": [
+   "list_events"
+  ],
+  "reads": [
+   "list_events"
+  ]
+ },
+ "updates": [
+  {
+   "kind": "clock",
+   "origin": "inferred",
+   "every": 1440
+  },
+  {
+   "kind": "poll",
+   "origin": "inferred",
+   "minutes": 30
+  }
+ ]
+}

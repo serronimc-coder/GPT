@@ -1,16 +1,9 @@
-// Calendrier : la page du jour, la semaine et le mois, avec les numéros de semaine.
+// Calendrier : la page du jour, le mois avec les numéros de semaine, et les rendez-vous de Google Agenda.
 const FULL = { maxWidth: "infinity", maxHeight: "infinity" };
 const system = ({ ground = { light: "#FFFFFF", dark: "#1F1F1F" }, well = { light: "#F4F4F4", dark: "#2C2C2C" }, ink = { light: "#1A1A1A", dark: "#EFEFEF" }, gray = { light: "#1A1A1AB3", dark: "#EFEFEFB3" }, accent = ink, muted = { light: "#1A1A1A9E", dark: "#EFEFEF8C" } } = {}) => {
-  const t = (s, font, weight, o = {}) => Text(String(s), { font, weight, color: ink, lineLimit: 1, ...o }), pill = (label, color, { icon, font = 15, ...o }) => HStack({ spacing: 6, clip: "capsule", ...o }, icon ? Icon(icon, { font: 17, weight: "semibold", color }) : null, t(label, font, "semibold", { color, padding: { trailing: icon ? 4 : 0 } }));
+  const t = (s, font, weight, o = {}) => Text(String(s), { font, weight, color: ink, lineLimit: 1, ...o });
   return { ground, well, ink, gray, accent, muted, t, second: (s, font = 15, o = {}) => t(s, font, "regular", { color: gray, ...o }),
-    main: (label, action, args, o = {}) => Button({ action, args }, pill(label, ground, { height: 40, padding: { horizontal: 16 }, background: ink, ...o })),
-    quiet: (label, action, args, o = {}) => Button({ action, args }, pill(label, ink, { height: 32, padding: { horizontal: 12 }, border: { color: { color: ink, opacity: 0.2 }, width: 1 }, ...o })),
     round: (icon, label, action, args, o = {}) => Button({ action, args }, Icon(icon, { label, font: 17, color: gray, width: 32, height: 32, ...o })),
-    tile: (name, o = {}) => Icon(name, { font: 20, color: accent, width: 36, height: 36, background: well, cornerRadius: 12, ...o }),
-    hero: (label, value, font = 34, o = {}) => VStack({ align: "leading", spacing: 2 }, t(label, 15, "regular", { color: gray }), t(value, font, "bold", { contentTransition: "numericText", accentable: true, ...o })),
-    pair: (title, line, font = 15, o = {}) => VStack({ align: "leading", spacing: font > 13 ? 6 : 4, maxWidth: "infinity", frameAlign: "leading" }, t(title, font, "semibold", o), line ? t(line, font, "regular", { color: gray, ...o }) : null),
-    chip: (value, font = 15, o = {}) => t(value, font, "bold", { color: ground, background: accent, cornerRadius: 10, height: 36, padding: { horizontal: 8 }, ...o }),
-    box: (o, ...kids) => VStack({ align: "leading", spacing: 6, padding: 12, background: well, cornerRadius: 16, ...o }, kids),
     root: { containerBackground: { linear: [ground, ground] }, tint: accent, color: ink, lineGap: 3, padding: 4, ...FULL } }; };
 
 const DAY = 86400000;
@@ -31,20 +24,20 @@ const daysFrom = (first, n) => Array.from({ length: n }, (_, i) => first + i);
 const weekOf = (day, firstWeekday = 0) => daysFrom(day - (partsOf(day).weekday - firstWeekday + 7) % 7, 7);
 const weekNumber = day => { const thursday = day - (partsOf(day).weekday + 6) % 7 + 3; return 1 + Math.floor((thursday - dayAt(partsOf(thursday).year, 1, 1)) / 7); };
 const dayOfYear = day => day - dayAt(partsOf(day).year, 1, 1) + 1;
-const daysInMonth = (year, month) => partsOf(dayAt(year, month + 1, 0)).n;
 const monthGrid = (year, month, firstWeekday = 0) => { const first = weekOf(dayAt(year, month, 1), firstWeekday)[0], weeks = Math.ceil((dayAt(year, month + 1, 1) - first) / 7); return Array.from({ length: weeks }, (_, w) => daysFrom(first + w * 7, 7).map(day => ({ day, n: partsOf(day).n, inMonth: partsOf(day).month === (month + 11) % 12 + 1 }))); };
 const weekdayLabels = (locale, firstWeekday = 0, width = "narrow") => daysFrom(3 + firstWeekday, 7).map(day => sayDay(day, locale, { weekday: width }));
 
 const LOCALE = "fr-FR", FIRST = 1;   // semaine du lundi au dimanche
+const AHEAD = 35;                     // jours de rendez-vous chargés
 const P = (light, dark) => ({ light, dark }), LEFT = { maxWidth: "infinity", frameAlign: "leading" };
-const RED = P("#D92B3A", "#B5202E"), NAVY = "#132D77";
+const RED = P("#D92B3A", "#B5202E");
 const S = system({ ground: P("#2046B4", "#132D77"), well: P("#173796", "#0B1F5B"), ink: "#FFFFFF", gray: P("#FFFFFFC7", "#FFFFFFB8"), accent: "#F6DA6F", muted: P("#FFFFFFBF", "#FFFFFF9E") });
-const { t, second, hero, round, well, accent, muted, root: base } = S;
+const { t, second, round, well, accent, muted, gray, root: base } = S;
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
 const info = ctx => {
   const today = dayOf(ctx.now, ctx.timeZone), p = partsOf(today);
-  return { today, p, weekday: cap(sayDay(today, LOCALE, { weekday: "long" })), month: sayDay(today, LOCALE, { month: "long" }),
+  return { today, p, weekday: cap(sayDay(today, LOCALE, { weekday: "long" })), short: cap(sayDay(today, LOCALE, { weekday: "short" })) + " " + p.n, month: sayDay(today, LOCALE, { month: "long" }),
     week: weekNumber(today), doy: dayOfYear(today), len: dayOfYear(dayAt(p.year, 12, 31)) };
 };
 const shown = (ctx, d) => {   // le mois affiché, selon le décalage de cette taille
@@ -52,90 +45,153 @@ const shown = (ctx, d) => {   // le mois affiché, selon le décalage de cette t
   return { y, m, off, title: cap(sayDay(dayAt(y, m, 1), LOCALE, { month: "long", year: "numeric" })) };
 };
 
+// --- Rendez-vous ---
+const okLink = u => typeof u === "string" && (u.startsWith("https://www.google.com/") || u.startsWith("https://calendar.google.com/")) ? u : null;
+const toItem = e => {
+  const s = (e && e.start) || {}, en = (e && e.end) || {}, title = String(e.summary || "Sans titre").slice(0, 120), id = String(e.id || title);
+  if (s.dateTime) { const a = Date.parse(s.dateTime), b = Date.parse(en.dateTime); if (isNaN(a)) return null; return { id, title, start: a, end: isNaN(b) ? a : b, link: okLink(e.htmlLink) }; }
+  if (s.date) { const a = dayOf(s.date), b = en.date ? dayOf(en.date) : a + 1; if (isNaN(a)) return null; return { id, title, allDay: true, day: a, endDay: Math.max(b, a + 1), link: okLink(e.htmlLink) }; }
+  return null;
+};
+const upcoming = ctx => { const today = dayOf(ctx.now, ctx.timeZone);
+  return (ctx.state.events || []).filter(e => e.allDay ? e.endDay > today : e.end > ctx.now)
+    .map(e => ({ ...e, now: !e.allDay && e.start <= ctx.now, sort: e.allDay ? Math.max(e.day, today) * DAY - 1 : e.start })).sort((a, b) => a.sort - b.sort); };
+const busyDays = ctx => { const set = new Set();
+  for (const e of ctx.state.events || []) { if (e.allDay) for (let x = e.day; x < e.endDay && x < e.day + 60; x++) set.add(x); else set.add(dayOf(e.start, ctx.timeZone)); }
+  return set; };
+const hm = (ms, zone) => formatOf(LOCALE, { hour: "2-digit", minute: "2-digit", timeZone: zone }).format(new Date(ms));
+const dayLabel = (day, today) => day === today ? "Aujourd'hui" : day === today + 1 ? "Demain" : cap(sayDay(day, LOCALE, { weekday: "short", day: "numeric", month: "short" }));
+const when = (e, ctx) => { const today = dayOf(ctx.now, ctx.timeZone);   // [le jour, l'heure]
+  if (e.now) return ["En cours", "fin " + hm(e.end, ctx.timeZone)];
+  const day = e.allDay ? Math.max(e.day, today) : dayOf(e.start, ctx.timeZone);
+  const top = day === today ? "Auj." : day === today + 1 ? "Demain" : cap(sayDay(day, LOCALE, { weekday: "short", day: "numeric" }));
+  return [top, e.allDay ? "Journée" : hm(e.start, ctx.timeZone)]; };
+const compact = (e, ctx) => { const [a, b] = when(e, ctx); return e.now ? "Jusqu'à " + hm(e.end, ctx.timeZone) : e.allDay ? a : a + " " + b; };
+
+const linked = (e, body) => e.link ? Link(e.link, body) : body;
+const row = (ctx, e, h, font) => { const [a, b] = when(e, ctx);
+  return linked(e, HStack({ spacing: 10, height: h, ...LEFT },
+    VStack({ align: "leading", spacing: font > 13 ? 6 : 4, width: font > 13 ? 72 : 64 },
+      t(a, font, e.now ? "semibold" : "regular", { color: e.now ? accent : gray }),
+      t(b, font, "regular", { color: gray, monospacedDigit: true })),
+    t(e.title, font, "semibold", { lineLimit: 2, privacy: true, ...LEFT }))); };
+const smallRow = (ctx, e, h) => linked(e, VStack({ align: "leading", spacing: 0, height: h, ...LEFT, frameAlign: "topLeading" },
+  t(e.title, 17, "semibold", { lineLimit: 3, privacy: true, ...LEFT }), Spacer({ minLength: 6 }),
+  t(compact(e, ctx), 15, e.now ? "semibold" : "regular", { color: e.now ? accent : gray })));
+const refreshBtn = () => round("arrow-clockwise", "Actualiser l'agenda", "refresh", {}, { frameAlign: "trailing" });
+const agenda = (ctx, title, font, n, listH, o = {}) => {
+  const items = upcoming(ctx), withRefresh = o.refresh !== false, h = Math.floor((listH - 32) / n);
+  const head = t(title, font, "semibold", { ...LEFT, minScale: 0.8 });
+  if (!items.length)
+    return ZStack({ align: "topTrailing", ...FULL },
+      VStack({ spacing: 8, ...FULL }, HStack({ height: 32, ...LEFT, padding: { trailing: withRefresh ? 32 : 0 } }, head),
+        VStack({ spacing: 6, ...FULL }, Icon("calendar-check", { font: 28, style: "duotone", color: S.ink, fill: accent, label: "Agenda" }),
+          second(ctx.state.events ? "Rien de prévu" : "Agenda à charger", 15))),
+      withRefresh ? refreshBtn() : null);
+  return ZStack({ align: "topTrailing", ...FULL },
+    List({ id: "rdv", spacing: 0 }, Header({ height: 32, padding: { trailing: withRefresh ? 32 : 0 } }, head), items.map(e => o.small ? smallRow(ctx, e, h) : row(ctx, e, h, o.font || font))),
+    withRefresh ? VStack({ height: 32 }, refreshBtn()) : null);
+};
+
 // Le motif : une page d'éphéméride, bande rouge du jour sur une page bleue.
-const leaf = (d, o = {}, big = 48, band = 34, withMonth = true) => VStack({ spacing: 0, background: well, ...o },
+const leaf = (d, o = {}, big = 48, band = 34, sub = d.month) => VStack({ spacing: 0, background: well, ...o },
   t(d.weekday, 15, "bold", { height: band, maxWidth: "infinity", background: RED }),
-  VStack({ spacing: 0, ...FULL }, t(d.p.n, big, "bold", { accentable: true, contentTransition: "numericText" }), withMonth ? second(d.month, 15) : null));
+  VStack({ spacing: 0, ...FULL }, t(d.p.n, big, "bold", { accentable: true, contentTransition: "numericText" }), sub ? second(sub, 15) : null));
 
 const isWeekend = i => { const wd = (FIRST + i) % 7; return wd === 0 || wd === 6; };
-const cell = (n, today, w, h, weekend) => ZStack({ width: w, height: h },
-  Circle({ stroke: accent, lineWidth: 2.5, width: Math.min(w, h) - 2, height: Math.min(w, h) - 2, hidden: !today }),
-  t(n, 15, today ? "bold" : "regular", { color: weekend && !today ? muted : S.ink, monospacedDigit: true }));
+const cell = (n, today, w, h, weekend, busy) => { const r = Math.min(w, h);
+  return ZStack({ width: w, height: h },
+    Circle({ stroke: accent, lineWidth: 2.5, width: r - 2, height: r - 2, hidden: !today }),
+    t(n, 15, today ? "bold" : "regular", { color: weekend && !today ? muted : S.ink, monospacedDigit: true, offset: { x: 0, y: -3 } }),
+    Circle({ fill: accent, width: 4, height: 4, offset: { x: 0, y: r / 2 - 6 }, hidden: !busy, privacy: true, label: "Rendez-vous" })); };
+// La semaine en cours : les 7 jours, aujourd'hui entouré, un point les jours avec rendez-vous.
+const strip = (ctx, d, W) => { const cw = W / 7, busy = busyDays(ctx);
+  return VStack({ spacing: 4, width: W },
+    HStack({ spacing: 0 }, weekdayLabels(LOCALE, FIRST, "narrow").map(l => t(l.toUpperCase(), 13, "semibold", { color: muted, width: cw }))),
+    HStack({ spacing: 0 }, weekOf(d.today, FIRST).map((day, i) => cell(partsOf(day).n, day === d.today, cw, 28, isWeekend(i), busy.has(day))))); };
 
 const WK = 34;
 const grid = (ctx, d, W, rowH) => {
-  const s = shown(ctx, d), weeks = monthGrid(s.y, s.m, FIRST), cw = (W - WK) / 7;
+  const s = shown(ctx, d), weeks = monthGrid(s.y, s.m, FIRST), cw = (W - WK) / 7, busy = busyDays(ctx);
   return VStack({ spacing: 0, align: "leading", width: W },
     HStack({ spacing: 8, height: 32, margin: { trailing: -4 } },
       t(s.title, 15, "semibold", LEFT),
       round("arrow-counter-clockwise", "Revenir à aujourd'hui", "today", {}, { hidden: s.off === 0 }),
       round("caret-left", "Mois précédent", "move", { by: -1 }),
       round("caret-right", "Mois suivant", "move", { by: 1 })),
-    HStack({ spacing: 0, height: 22 }, Rectangle({ fill: "clear", width: WK, height: 22 }),
-      weekdayLabels(LOCALE, FIRST, "narrow").map((l, i) => t(l.toUpperCase(), 13, "semibold", { color: muted, width: cw }))),
+    HStack({ spacing: 0, height: 18 }, Rectangle({ fill: "clear", width: WK, height: 18 }),
+      weekdayLabels(LOCALE, FIRST, "narrow").map(l => t(l.toUpperCase(), 13, "semibold", { color: muted, width: cw }))),
     VStack({ spacing: 0, height: rowH * 6, frameAlign: "top" },
       weeks.map(wk => HStack({ spacing: 0, height: rowH },
         t(weekNumber(wk[0].day), 13, "regular", { color: muted, width: WK, frameAlign: "leading", monospacedDigit: true }),
-        wk.map((c, i) => c.inMonth ? cell(c.n, c.day === d.today, cw, rowH, isWeekend(i)) : Rectangle({ fill: "clear", width: cw, height: rowH }))))));
+        wk.map((c, i) => c.inMonth ? cell(c.n, c.day === d.today, cw, rowH, isWeekend(i), busy.has(c.day)) : Rectangle({ fill: "clear", width: cw, height: rowH }))))));
 };
-
-const year = (d, W) => {   // l'année : 1 ligne par mois, 1 point par jour
-  const cols = 31, size = W / cols, data = [];
-  for (let m = 1; m <= 12; m++) for (let n = 1; n <= cols; n++) data.push(n > daysInMonth(d.p.year, m) ? null : dayAt(d.p.year, m, n) <= d.today ? 1 : 0);
-  const todayAt = (d.p.month - 1) * cols + d.p.n - 1, left = d.len - d.doy;
-  return VStack({ spacing: 6, align: "leading", width: W },
-    HStack({ spacing: 8 }, t("Année " + d.p.year, 15, "semibold", LEFT), second(left + (left > 1 ? " jours restants" : " jour restant"), 15)),
-    Dots({ data, columns: cols, gap: 0.3, color: accent, empty: { color: "#FFFFFF", opacity: 0.2 }, today: todayAt, width: W, height: size * 12, label: "Jours passés de l'année" }));
-};
-
-const top = d => HStack({ spacing: 16, height: 96, align: "top", frameAlign: "leading", ...LEFT },
-  leaf(d, { width: 96, height: 96, cornerRadius: "concentric" }, 48, 30, false),
-  VStack({ align: "leading", spacing: 8, ...LEFT }, hero("Semaine", String(d.week)), second("Jour " + d.doy + " sur " + d.len)));
+const GRID = rowH => 32 + 18 + rowH * 6;
 
 widget = {
   layout: 2,
-  initialState: { offset: {} },
-  refreshMinutes: 720,
-  timeline(ctx) { return midnights(ctx.now); },
+  initialState: { offset: {}, events: null, loadedAt: 0 },
+  refreshMinutes: 30,
+  async load(ctx) {
+    const today = dayOf(ctx.now, ctx.timeZone), iso = day => { const p = partsOf(day), z = n => String(n).padStart(2, "0"); return p.year + "-" + z(p.month) + "-" + z(p.n) + "T00:00:00"; };
+    const r = await connector.call("list_events", { startTime: iso(today), endTime: iso(today + AHEAD), orderBy: "startTime", pageSize: 40 });
+    const d = r.data;
+    if (!d || typeof d !== "object") throw new Error("Google Agenda : réponse illisible");
+    let list;
+    if (d.events === undefined && !d.nextPageToken) list = [];
+    else if (Array.isArray(d.events)) list = d.events;
+    else throw new Error("Google Agenda : réponse inattendue");
+    ctx.state.events = list.filter(e => e && typeof e === "object" && e.status !== "cancelled" && (!e.eventType || String(e.eventType).toLowerCase() === "default"))
+      .map(toItem).filter(Boolean).slice(0, 40);
+    ctx.state.loadedAt = ctx.now;
+  },
+  timeline(ctx) {
+    const marks = [];
+    for (const e of upcoming(ctx).slice(0, 6)) if (!e.allDay) { if (e.start > ctx.now) marks.push(e.start); if (e.end > ctx.now) marks.push(e.end); }
+    return [...midnights(ctx.now), ...[...new Set(marks)].sort((a, b) => a - b).slice(0, 8).map(at => ({ at, state: {} }))].sort((a, b) => a.at - b.at);
+  },
   actions: {
     async move(ctx, args) { const o = { ...(ctx.state.offset || {}) }; o[ctx.family] = (o[ctx.family] || 0) + (args?.by || 0); ctx.state.offset = o; },
     async today(ctx) { const o = { ...(ctx.state.offset || {}) }; o[ctx.family] = 0; ctx.state.offset = o; },
+    async refresh(ctx) { return widget.load(ctx); },
   },
-  leftOut: { small: ["move", "today"], medium: ["move", "today"] },
+  leftOut: { small: ["move", "today", "refresh"], medium: ["move", "today"], large: ["move", "today"] },
   render(ctx) {
     const f = ctx.family, d = info(ctx), W = ctx.width, H = ctx.height;
-    if (f === "small")
-      return VStack({ ...base, padding: 0 }, leaf(d, { cornerRadius: "concentric", ...FULL }, 48, 34));
-    if (f === "medium") {
-      const sw = W - 32 - 110 - 20, cw = sw / 7, week = weekOf(d.today, FIRST);
-      return HStack({ ...base, padding: 0, spacing: 16, align: "top" },
-        leaf(d, { width: 110, maxHeight: "infinity", cornerRadius: "concentric" }, 48, 34),
-        VStack({ align: "leading", spacing: 0, padding: { vertical: 4, trailing: 4 }, ...FULL },
-          t("Semaine " + d.week, 17, "semibold"),
-          second("Jour " + d.doy + " sur " + d.len, 15, { padding: { top: 8 } }),
-          Spacer(),
-          HStack({ spacing: 0 }, weekdayLabels(LOCALE, FIRST, "narrow").map(l => t(l.toUpperCase(), 13, "semibold", { color: muted, width: cw }))),
-          HStack({ spacing: 0, padding: { top: 4 } }, week.map((day, i) => cell(partsOf(day).n, day === d.today, cw, 30, isWeekend(i))))));
+    if (f === "small") {
+      if (!upcoming(ctx).length) return VStack({ ...base, padding: 0 }, leaf(d, { cornerRadius: "concentric", ...FULL }, 48, 34, ctx.state.events ? "Rien de prévu" : d.month));
+      return VStack(base, agenda(ctx, d.short, 15, 1, H - 40, { refresh: false, small: true }));
     }
+    if (f === "medium")
+      return HStack({ ...base, padding: 0, spacing: 16, align: "top" },
+        leaf(d, { width: 92, maxHeight: "infinity", cornerRadius: "concentric" }, 48, 34),
+        VStack({ spacing: 0, padding: { vertical: 4, trailing: 4 }, ...FULL }, agenda(ctx, "À venir", 15, 2, H - 40, { font: 13 })));
     if (f === "extraWide") {
       const cw = (W - 40 - 32) / 2;
       return HStack({ ...base, spacing: 32, align: "top" },
-        VStack({ spacing: 16, align: "leading", width: cw, maxHeight: "infinity", frameAlign: "top" }, top(d), Spacer({ minLength: 0 }), year(d, cw)),
-        grid(ctx, d, cw, (H - 40 - 32 - 22) / 6));
+        grid(ctx, d, cw, (H - 40 - 50) / 6),
+        VStack({ spacing: 0, width: cw, maxHeight: "infinity" }, agenda(ctx, "Prochains rendez-vous", 17, 5, H - 40, { font: 13 })));
     }
-    const room = H - 40, xl = f === "extraLarge", yearH = xl ? 16 + 24 + (W - 40) / 31 * 12 : 0;
-    const rowH = (room - 96 - 16 - 32 - 22 - yearH) / 6;
-    return VStack({ ...base, spacing: 0, align: "leading" },
-      top(d), Spacer({ minLength: 16 }), grid(ctx, d, W - 40, rowH),
-      xl ? VStack({ spacing: 0, padding: { top: 16 } }, year(d, W - 40)) : null);
+    if (f === "large") {
+      const sw = W - 40 - 80 - 16;
+      return VStack({ ...base, spacing: 12, align: "leading" },
+        HStack({ spacing: 16, height: 80, align: "top", ...LEFT },
+          leaf(d, { width: 80, height: 80, cornerRadius: "concentric" }, 34, 26, null),
+          VStack({ align: "leading", spacing: 6, width: sw }, t("Semaine " + d.week, 15, "semibold"), strip(ctx, d, sw))),
+        agenda(ctx, "À venir", 15, 4, H - 40 - 92, { font: 13 }));
+    }
+    const rowH = 28;
+    return VStack({ ...base, spacing: 12, align: "leading" },
+      grid(ctx, d, W - 40, rowH),
+      agenda(ctx, "Prochains rendez-vous", 15, 5, H - 40 - GRID(rowH) - 12, { font: 13 }));
   },
   extraWide: ctx => widget.render(ctx),
   lockScreen: {
     circular: ctx => { const d = info(ctx); return VStack({ spacing: 0 }, Text("Sem.", { font: 13, color: "secondary", lineLimit: 1 }), Text(String(d.week), { font: 22, weight: "bold", lineLimit: 1, minScale: 0.6 })); },
-    rectangular: ctx => { const d = info(ctx); return VStack({ align: "leading", spacing: 0, maxWidth: "infinity", frameAlign: "leading" },
+    rectangular: ctx => { const d = info(ctx), e = upcoming(ctx)[0]; return VStack({ align: "leading", spacing: 0, maxWidth: "infinity", frameAlign: "leading" },
       Text(d.weekday + " " + d.p.n + " " + d.month, { font: 15, weight: "semibold", lineLimit: 1, minScale: 0.6 }),
-      Text("Semaine " + d.week, { font: 15, lineLimit: 1 }),
-      Text("Jour " + d.doy + " sur " + d.len, { font: 15, color: "secondary", lineLimit: 1 })); },
-    inline: ctx => { const d = info(ctx); return Text("Semaine " + d.week + " · jour " + d.doy, { lineLimit: 1 }); },
+      Text(e ? e.title : "Rien de prévu", { font: 15, lineLimit: 1, privacy: !!e }),
+      Text(e ? compact(e, ctx) : "Semaine " + d.week, { font: 15, color: "secondary", lineLimit: 1 })); },
+    inline: ctx => { const e = upcoming(ctx)[0], d = info(ctx); return Text(e ? (e.allDay ? "" : hm(e.start, ctx.timeZone) + " ") + e.title : "Semaine " + d.week + " · jour " + d.doy, { lineLimit: 1, privacy: !!e }); },
   },
 };
