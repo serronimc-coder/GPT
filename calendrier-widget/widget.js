@@ -130,19 +130,33 @@ const GRID = rowH => 32 + 18 + rowH * 6;
 
 widget = {
   layout: 2,
-  initialState: { offset: {}, events: null, loadedAt: 0 },
+  initialState: { offset: {}, events: null, loadedAt: 0, cals: null, calsAt: 0 },
   refreshMinutes: 30,
   async load(ctx) {
     const today = dayOf(ctx.now, ctx.timeZone), iso = day => { const p = partsOf(day), z = n => String(n).padStart(2, "0"); return p.year + "-" + z(p.month) + "-" + z(p.n) + "T00:00:00"; };
-    const r = await connector.call("list_events", { startTime: iso(today), endTime: iso(today + AHEAD), orderBy: "startTime", pageSize: 40 });
-    const d = r.data;
-    if (!d || typeof d !== "object") throw new Error("Google Agenda : réponse illisible");
-    let list;
-    if (d.events === undefined && !d.nextPageToken) list = [];
-    else if (Array.isArray(d.events)) list = d.events;
-    else throw new Error("Google Agenda : réponse inattendue");
+    // La liste des agendas est relue 1 fois par jour : 8 appels au plus par chargement.
+    let cals = ctx.state.cals, max = 8;
+    if (!Array.isArray(cals) || ctx.now - (ctx.state.calsAt || 0) > DAY) {
+      const c = (await connector.call("list_calendars", { pageSize: 50 })).data;
+      if (!c || typeof c !== "object") throw new Error("Google Agenda : liste des agendas illisible");
+      const all = Array.isArray(c.calendars) ? c.calendars : [];
+      cals = all.filter(x => x && typeof x.id === "string").map(x => x.id);
+      ctx.state.cals = cals.slice(0, 30); ctx.state.calsAt = ctx.now; max = 7;
+    }
+    const ids = cals.length ? cals.slice(0, max) : [null];
+    const answers = await Promise.all(ids.map(id => connector.call("list_events", { ...(id ? { calendarId: id } : {}), startTime: iso(today), endTime: iso(today + AHEAD), orderBy: "startTime", pageSize: 15 })
+      .then(r => r.data, () => undefined)));
+    if (answers.every(d => d === undefined)) throw new Error("Google Agenda : aucun agenda n'a répondu");
+    const list = [];
+    for (const d of answers) {
+      if (!d || typeof d !== "object") continue;
+      if (Array.isArray(d.events)) list.push(...d.events);
+    }
+    const seen = new Set();
     ctx.state.events = list.filter(e => e && typeof e === "object" && e.status !== "cancelled" && (!e.eventType || String(e.eventType).toLowerCase() === "default"))
-      .map(toItem).filter(Boolean).slice(0, 40);
+      .map(toItem).filter(Boolean)
+      .filter(e => { const k = e.id + "|" + (e.allDay ? e.day : e.start); if (seen.has(k)) return false; seen.add(k); return true; })
+      .sort((a, b) => (a.allDay ? a.day * DAY - 1 : a.start) - (b.allDay ? b.day * DAY - 1 : b.start)).slice(0, 40);
     ctx.state.loadedAt = ctx.now;
   },
   timeline(ctx) {

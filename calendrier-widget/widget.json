@@ -1,8 +1,8 @@
 {
- "skill": "90c5cee9.a41fe6ae",
+ "skill": "94bc71aa.94cfc302",
  "harness": "1.1",
  "name": "Calendrier",
- "prompt": "Créer une widget calendrier pour mon iPhone, avec mes rendez-vous Google Calendar",
+ "prompt": "Créer une widget calendrier pour mon iPhone, avec mes rendez-vous et événements Google Calendar, de tous mes agendas",
  "look": {
   "level": 3,
   "style": "Tear-off page",
@@ -21,9 +21,11 @@
  "connector": {
   "name": "Google Calendar",
   "tools": [
+   "list_calendars",
    "list_events"
   ],
   "reads": [
+   "list_calendars",
    "list_events"
   ]
  },
